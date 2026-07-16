@@ -12,8 +12,14 @@ export default function LevelView({ level, world, onComplete, onBack, isComplete
   const [xpEarned, setXpEarned] = useState(0);
   const [showComplete, setShowComplete] = useState(false);
   const [streakFire, setStreakFire] = useState(false);
+  const [mode, setMode] = useState(null); // null | "learn" | "test"
+  const [marks, setMarks] = useState(0);
 
-  const lessons = level.lessons;
+  const allLessons = level.lessons;
+  const questionItems = allLessons.filter(l => l.type !== "lesson");
+  const isTest = mode === "test";
+  const lessons = isTest && questionItems.length > 0 ? questionItems : allLessons;
+  const marksPer = 500 / (questionItems.length || 1);
   const current = lessons[currentIdx];
   const progress = ((currentIdx + (showResult ? 1 : 0)) / lessons.length) * 100;
   const isLastLesson = currentIdx === lessons.length - 1;
@@ -41,6 +47,7 @@ export default function LevelView({ level, world, onComplete, onBack, isComplete
       const bonusXP = streak >= 2 ? 15 : 10;
       setXpEarned(x => x + bonusXP);
       setStreak(s => s + 1);
+      if (isTest) setMarks(m => m + marksPer);
       if (streak >= 2) {
         setStreakFire(true);
         setTimeout(() => setStreakFire(false), 1500);
@@ -59,13 +66,31 @@ export default function LevelView({ level, world, onComplete, onBack, isComplete
     if (isCorrect) {
       setXpEarned(x => x + 10);
       setStreak(s => s + 1);
+      if (isTest) setMarks(m => m + marksPer);
     } else {
       setHearts(h => Math.max(0, h - 1));
       setStreak(0);
     }
   };
 
+  if (!mode) {
+    return <ModeSelect level={level} world={world} onPick={setMode} questionCount={questionItems.length} />;
+  }
+
   if (showComplete) {
+    if (isTest) {
+      const score = Math.min(500, Math.round(marks));
+      const testXP = Math.round(level.xp * (score / 500)) + xpEarned;
+      return (
+        <TestResultScreen
+          level={level}
+          world={world}
+          score={score}
+          xpEarned={testXP}
+          onContinue={() => onComplete(testXP)}
+        />
+      );
+    }
     return (
       <CompletionScreen
         level={level}
@@ -82,14 +107,33 @@ export default function LevelView({ level, world, onComplete, onBack, isComplete
     <div className="animate-fadeInUp" style={{ maxWidth: "720px", margin: "0 auto" }}>
       {/* Top bar */}
       <div style={{ display: "flex", alignItems: "center", gap: "12px", marginBottom: "24px" }}>
-        {/* Hearts */}
-        <div style={{ display: "flex", gap: "4px" }}>
-          {[...Array(3)].map((_, i) => (
-            <span key={i} style={{ fontSize: "20px", filter: i < hearts ? "none" : "grayscale(1) opacity(0.3)" }}>
-              ❤️
+        {/* Hearts (learning) or Marks (test) */}
+        {isTest ? (
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: "6px",
+              background: "rgba(224,49,45,0.12)",
+              border: "1px solid rgba(224,49,45,0.35)",
+              padding: "4px 12px",
+              borderRadius: "20px",
+            }}
+          >
+            <span>🎯</span>
+            <span style={{ color: "#ff6b6b", fontWeight: "700", fontSize: "13px" }}>
+              {Math.round(marks)} / 500
             </span>
-          ))}
-        </div>
+          </div>
+        ) : (
+          <div style={{ display: "flex", gap: "4px" }}>
+            {[...Array(3)].map((_, i) => (
+              <span key={i} style={{ fontSize: "20px", filter: i < hearts ? "none" : "grayscale(1) opacity(0.3)" }}>
+                ❤️
+              </span>
+            ))}
+          </div>
+        )}
 
         {/* Progress bar */}
         <div style={{ flex: 1 }}>
@@ -174,6 +218,22 @@ export default function LevelView({ level, world, onComplete, onBack, isComplete
           <span style={{ fontSize: "12px", color: world.color, fontWeight: "600", textTransform: "uppercase", letterSpacing: "0.5px" }}>
             {current.type === "lesson" ? "📖 Learn" : current.type === "quiz" ? "❓ Quiz" : current.type === "fill" ? "✏️ Fill In" : "🔗 Match"}
           </span>
+          {isTest && (
+            <span
+              style={{
+                fontSize: "10px",
+                fontWeight: "800",
+                letterSpacing: "1px",
+                color: "#ff6b6b",
+                background: "rgba(224,49,45,0.15)",
+                border: "1px solid rgba(224,49,45,0.4)",
+                padding: "2px 8px",
+                borderRadius: "10px",
+              }}
+            >
+              📝 TEST
+            </span>
+          )}
           <span style={{ marginLeft: "auto", color: "var(--text2)", fontSize: "12px" }}>
             {currentIdx + 1} / {lessons.length}
           </span>
@@ -193,6 +253,7 @@ export default function LevelView({ level, world, onComplete, onBack, isComplete
               onNext={handleNext}
               isLast={isLastLesson}
               streak={streak}
+              testMode={isTest}
             />
           )}
           {current.type === "fill" && (
@@ -205,10 +266,19 @@ export default function LevelView({ level, world, onComplete, onBack, isComplete
               onSubmit={handleFillSubmit}
               onNext={handleNext}
               isLast={isLastLesson}
+              testMode={isTest}
             />
           )}
           {current.type === "code_match" && (
-            <CodeMatchCard lesson={current} onNext={handleNext} addXP={(v) => setXpEarned(x => x + v)} isLast={isLastLesson} />
+            <CodeMatchCard
+              key={currentIdx}
+              lesson={current}
+              onNext={handleNext}
+              addXP={(v) => setXpEarned(x => x + v)}
+              isLast={isLastLesson}
+              testMode={isTest}
+              onTestResult={(perfect) => perfect && setMarks(m => m + marksPer)}
+            />
           )}
         </div>
       </div>
@@ -335,12 +405,19 @@ function renderInline(text) {
   });
 }
 
-function QuizCard({ lesson, selected, showResult, correct, onSelect, onNext, isLast, streak }) {
+function QuizCard({ lesson, selected, showResult, correct, onSelect, onNext, isLast, streak, testMode }) {
   return (
     <div>
       <h2 style={{ fontSize: "20px", fontWeight: "700", marginBottom: "24px", lineHeight: "1.4" }}>
         {lesson.question}
       </h2>
+
+      {lesson.visual && (
+        <div
+          style={{ marginBottom: "20px" }}
+          dangerouslySetInnerHTML={{ __html: lesson.visual }}
+        />
+      )}
 
       <div style={{ display: "flex", flexDirection: "column", gap: "10px", marginBottom: "20px" }}>
         {lesson.options.map((opt, i) => {
@@ -383,9 +460,17 @@ function QuizCard({ lesson, selected, showResult, correct, onSelect, onNext, isL
               <div style={{ fontWeight: "700", marginBottom: "4px", color: correct ? "#10b981" : "#ef4444" }}>
                 {correct ? `Correct! ${streak >= 2 ? "🔥 Streak bonus!" : ""}` : "Not quite!"}
               </div>
-              <div style={{ fontSize: "14px", color: "var(--text2)", lineHeight: "1.6" }}>
-                {lesson.explanation}
-              </div>
+              {testMode ? (
+                !correct && (
+                  <div style={{ fontSize: "14px", color: "var(--text2)", lineHeight: "1.6" }}>
+                    Correct answer: <strong>{lesson.options[lesson.answer]}</strong>
+                  </div>
+                )
+              ) : (
+                <div style={{ fontSize: "14px", color: "var(--text2)", lineHeight: "1.6" }}>
+                  {lesson.explanation}
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -400,7 +485,7 @@ function QuizCard({ lesson, selected, showResult, correct, onSelect, onNext, isL
   );
 }
 
-function FillCard({ lesson, value, onChange, showResult, correct, onSubmit, onNext, isLast }) {
+function FillCard({ lesson, value, onChange, showResult, correct, onSubmit, onNext, isLast, testMode }) {
   return (
     <div>
       <h2 style={{ fontSize: "20px", fontWeight: "700", marginBottom: "24px" }}>
@@ -450,7 +535,7 @@ function FillCard({ lesson, value, onChange, showResult, correct, onSubmit, onNe
               value={value}
               onChange={(e) => onChange(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && onSubmit()}
-              placeholder={`Type your answer... (hint: ${lesson.hint})`}
+              placeholder={testMode ? "Type your answer..." : `Type your answer... (hint: ${lesson.hint})`}
               style={{
                 width: "100%",
                 background: "var(--bg3)",
@@ -495,7 +580,7 @@ function FillCard({ lesson, value, onChange, showResult, correct, onSubmit, onNe
             <div style={{ fontWeight: "700", marginBottom: "4px", color: correct ? "#10b981" : "#ef4444" }}>
               {correct ? "✅ Perfect!" : `❌ Answer: ${lesson.answer}`}
             </div>
-            <div style={{ fontSize: "14px", color: "var(--text2)" }}>{lesson.hint}</div>
+            {!testMode && <div style={{ fontSize: "14px", color: "var(--text2)" }}>{lesson.hint}</div>}
           </div>
 
           <button className="btn-primary" style={{ width: "100%" }} onClick={onNext}>
@@ -507,11 +592,12 @@ function FillCard({ lesson, value, onChange, showResult, correct, onSubmit, onNe
   );
 }
 
-function CodeMatchCard({ lesson, onNext, addXP, isLast }) {
+function CodeMatchCard({ lesson, onNext, addXP, isLast, testMode, onTestResult }) {
   const [matched, setMatched] = useState({});
   const [selectedCode, setSelectedCode] = useState(null);
   const [selectedOutput, setSelectedOutput] = useState(null);
   const [shake, setShake] = useState(false);
+  const [wrongTries, setWrongTries] = useState(0);
 
   const handleCodeClick = (i) => {
     if (matched[i] !== undefined) return;
@@ -529,9 +615,14 @@ function CodeMatchCard({ lesson, onNext, addXP, isLast }) {
     setSelectedCode(null);
     setSelectedOutput(null);
     if (ci === oi) {
-      setMatched(m => ({ ...m, [ci]: oi }));
+      const newMatched = { ...matched, [ci]: oi };
+      setMatched(newMatched);
       addXP(5);
+      if (testMode && onTestResult && Object.keys(newMatched).length === lesson.pairs.length) {
+        onTestResult(wrongTries === 0);
+      }
     } else {
+      setWrongTries(w => w + 1);
       setShake(true);
       setTimeout(() => setShake(false), 500);
     }
@@ -549,7 +640,7 @@ function CodeMatchCard({ lesson, onNext, addXP, isLast }) {
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
         {/* Code column */}
         <div>
-          <div style={{ color: "var(--text2)", fontSize: "11px", marginBottom: "8px", textTransform: "uppercase", letterSpacing: "1px" }}>Code</div>
+          <div style={{ color: "var(--text2)", fontSize: "11px", marginBottom: "8px", textTransform: "uppercase", letterSpacing: "1px" }}>{lesson.leftLabel || "Code"}</div>
           {lesson.pairs.map((pair, i) => (
             <button
               key={i}
@@ -580,7 +671,7 @@ function CodeMatchCard({ lesson, onNext, addXP, isLast }) {
 
         {/* Output column */}
         <div>
-          <div style={{ color: "var(--text2)", fontSize: "11px", marginBottom: "8px", textTransform: "uppercase", letterSpacing: "1px" }}>Output</div>
+          <div style={{ color: "var(--text2)", fontSize: "11px", marginBottom: "8px", textTransform: "uppercase", letterSpacing: "1px" }}>{lesson.rightLabel || "Output"}</div>
           {lesson.pairs.map((pair, j) => {
             const isMatched = Object.values(matched).includes(j);
             return (
@@ -716,6 +807,185 @@ function CompletionScreen({ level, world, xpEarned, streak, onContinue, isReplay
             <div style={{ fontSize: "22px", fontWeight: "800", color: stat.color }}>{stat.value}</div>
             <div style={{ fontSize: "11px", color: "var(--text2)" }}>{stat.label}</div>
           </div>
+        ))}
+      </div>
+
+      <button
+        className="btn-primary"
+        style={{ width: "100%", padding: "16px", fontSize: "16px" }}
+        onClick={onContinue}
+      >
+        Continue → 🗺️
+      </button>
+    </div>
+  );
+}
+
+function ModeSelect({ level, world, onPick, questionCount }) {
+  const modes = [
+    {
+      key: "learn",
+      emoji: "📖",
+      title: "Learning Mode",
+      desc: "Definitions and explanations first — learn each concept, then answer the questions with hints and feedback.",
+      color: "#10b981",
+    },
+    {
+      key: "test",
+      emoji: "📝",
+      title: "Test Mode",
+      desc: `Questions only — no lessons, no hints. Answer all ${questionCount} questions and get your marks out of 500 at the end.`,
+      color: "#e0312d",
+    },
+  ];
+
+  return (
+    <div className="animate-fadeInUp" style={{ maxWidth: "560px", margin: "24px auto", textAlign: "center" }}>
+      <div style={{ fontSize: "56px", marginBottom: "8px", animation: "float 3s ease-in-out infinite" }}>
+        {world.emoji}
+      </div>
+      <h1 style={{ fontSize: "24px", fontWeight: "800", marginBottom: "6px" }}>{level.name}</h1>
+      <p style={{ color: "var(--text2)", marginBottom: "28px" }}>Choose how you want to play this level</p>
+
+      <div style={{ display: "grid", gap: "16px" }}>
+        {modes.map((m) => (
+          <button
+            key={m.key}
+            onClick={() => onPick(m.key)}
+            className="card"
+            style={{
+              background: "var(--bg2)",
+              border: `1px solid ${m.color}55`,
+              borderRadius: "16px",
+              padding: "20px 24px",
+              cursor: "pointer",
+              textAlign: "left",
+              display: "flex",
+              alignItems: "center",
+              gap: "16px",
+              transition: "all 0.3s",
+            }}
+          >
+            <div
+              style={{
+                width: "52px",
+                height: "52px",
+                borderRadius: "50%",
+                background: `${m.color}22`,
+                border: `2px solid ${m.color}`,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                fontSize: "24px",
+                flexShrink: 0,
+              }}
+            >
+              {m.emoji}
+            </div>
+            <div>
+              <div style={{ fontWeight: "800", fontSize: "17px", color: m.color, marginBottom: "4px" }}>
+                {m.title}
+              </div>
+              <div style={{ fontSize: "13px", color: "var(--text2)", lineHeight: "1.5" }}>{m.desc}</div>
+            </div>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function TestResultScreen({ level, world, score, xpEarned, onContinue }) {
+  const pct = Math.round((score / 500) * 100);
+  const grade = pct >= 90 ? "A+" : pct >= 80 ? "A" : pct >= 70 ? "B" : pct >= 60 ? "C" : pct >= 50 ? "D" : "F";
+  const passed = pct >= 50;
+  const stars = pct >= 90 ? 3 : pct >= 65 ? 2 : pct >= 40 ? 1 : 0;
+
+  return (
+    <div
+      className="animate-fadeInUp"
+      style={{ maxWidth: "500px", margin: "0 auto", textAlign: "center", padding: "48px 24px" }}
+    >
+      <div style={{ fontSize: "72px", marginBottom: "16px", animation: "float 2s ease-in-out infinite" }}>
+        {passed ? "🏅" : "📉"}
+      </div>
+
+      <h1
+        className="font-orbitron"
+        style={{
+          fontSize: "26px",
+          fontWeight: "900",
+          background: passed
+            ? "linear-gradient(135deg, #10b981, #55efc4)"
+            : "linear-gradient(135deg, #ef4444, #f59e0b)",
+          WebkitBackgroundClip: "text",
+          WebkitTextFillColor: "transparent",
+          marginBottom: "8px",
+        }}
+      >
+        {passed ? "Test Passed!" : "Test Complete"}
+      </h1>
+      <p style={{ color: "var(--text2)", marginBottom: "28px" }}>{level.name} — Test Mode</p>
+
+      {/* Big score */}
+      <div
+        style={{
+          background: "var(--bg2)",
+          border: `1px solid ${world.color}44`,
+          borderRadius: "20px",
+          padding: "28px",
+          marginBottom: "20px",
+        }}
+      >
+        <div style={{ fontSize: "13px", color: "var(--text2)", textTransform: "uppercase", letterSpacing: "1px", marginBottom: "8px" }}>
+          Your Marks
+        </div>
+        <div style={{ fontSize: "48px", fontWeight: "900", color: passed ? "#10b981" : "#ef4444" }}>
+          {score}
+          <span style={{ fontSize: "22px", color: "var(--text2)", fontWeight: "600" }}> / 500</span>
+        </div>
+
+        {/* Score bar */}
+        <div className="progress-bar" style={{ height: "12px", marginTop: "16px" }}>
+          <div
+            className="progress-fill"
+            style={{
+              width: `${pct}%`,
+              background: passed
+                ? "linear-gradient(90deg, #10b981, #55efc4)"
+                : "linear-gradient(90deg, #ef4444, #f59e0b)",
+            }}
+          />
+        </div>
+
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "12px", marginTop: "20px" }}>
+          <div>
+            <div style={{ fontSize: "20px", fontWeight: "800", color: "#74b9ff" }}>{pct}%</div>
+            <div style={{ fontSize: "11px", color: "var(--text2)" }}>Percentage</div>
+          </div>
+          <div>
+            <div style={{ fontSize: "20px", fontWeight: "800", color: "#fdcb6e" }}>{grade}</div>
+            <div style={{ fontSize: "11px", color: "var(--text2)" }}>Grade</div>
+          </div>
+          <div>
+            <div style={{ fontSize: "20px", fontWeight: "800", color: "#a855f7" }}>+{xpEarned}</div>
+            <div style={{ fontSize: "11px", color: "var(--text2)" }}>XP Earned</div>
+          </div>
+        </div>
+      </div>
+
+      {/* Stars */}
+      <div style={{ fontSize: "36px", marginBottom: "24px" }}>
+        {[...Array(3)].map((_, i) => (
+          <span
+            key={i}
+            style={{
+              filter: i < stars ? "none" : "grayscale(1) opacity(0.3)",
+              animation: i < stars ? `star-burst 0.5s ease ${i * 0.2}s both` : "none",
+            }}
+          >
+            ⭐
+          </span>
         ))}
       </div>
 
