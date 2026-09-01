@@ -1,6 +1,6 @@
 "use client";
 import { useState, useEffect } from "react";
-import { WORLDS, getTotalXP, getLevel } from "../lib/gameData";
+import { WORLDS, getTotalXP, getLevel, getCourse, getCourseStats, getWorldPoints } from "../lib/gameData";
 import WorldMap from "./components/WorldMap";
 import LevelView from "./components/LevelView";
 import ProfileBar from "./components/ProfileBar";
@@ -126,6 +126,7 @@ export default function Home() {
             <WorldLevels
               world={activeWorld}
               progress={progress[activeWorld.id] || {}}
+              allProgress={progress}
               onSelectLevel={(level) => {
                 setActiveLevel(level);
                 setView("level");
@@ -149,8 +150,15 @@ export default function Home() {
   );
 }
 
-function WorldLevels({ world, progress, onSelectLevel, onBack }) {
+function WorldLevels({ world, progress, allProgress, onSelectLevel, onBack }) {
   const completedLevels = progress.completedLevels || [];
+  const course = world.course ? getCourse(world.course) : null;
+  const courseStats = course ? getCourseStats(course.id, allProgress || {}) : null;
+  const worldPointsTotal = getWorldPoints(world);
+  const worldPointsEarned = world.levels.reduce(
+    (s, l) => (completedLevels.includes(l.id) ? s + l.xp : s),
+    0
+  );
 
   return (
     <div className="animate-fadeInUp">
@@ -165,6 +173,24 @@ function WorldLevels({ world, progress, onSelectLevel, onBack }) {
           textAlign: "center",
         }}
       >
+        {course && (
+          <div
+            style={{
+              display: "inline-block",
+              background: `${course.color}1a`,
+              border: `1px solid ${course.color}55`,
+              color: course.color,
+              borderRadius: "20px",
+              padding: "4px 14px",
+              fontSize: "12px",
+              fontWeight: "700",
+              letterSpacing: "0.5px",
+              marginBottom: "12px",
+            }}
+          >
+            {course.emoji} {course.name} — {courseStats.earned}/{courseStats.total} points
+          </div>
+        )}
         <div style={{ fontSize: "64px", marginBottom: "12px", animation: "float 3s ease-in-out infinite" }}>
           {world.emoji}
         </div>
@@ -172,7 +198,12 @@ function WorldLevels({ world, progress, onSelectLevel, onBack }) {
           {world.name}
         </h1>
         <p style={{ color: "var(--text2)", fontSize: "16px" }}>{world.description}</p>
-        <div style={{ marginTop: "16px", display: "flex", justifyContent: "center", gap: "16px" }}>
+        <div style={{ marginTop: "16px", display: "flex", justifyContent: "center", gap: "16px", flexWrap: "wrap" }}>
+          {course && (
+            <span className="xp-badge">
+              🏅 {worldPointsEarned}/{worldPointsTotal} world points
+            </span>
+          )}
           <span className="xp-badge">
             ⚡ {progress.xp || 0} XP earned
           </span>
@@ -223,7 +254,7 @@ function WorldLevels({ world, progress, onSelectLevel, onBack }) {
                     ? "rgba(16,185,129,0.2)"
                     : isLocked
                     ? "rgba(255,255,255,0.05)"
-                    : `rgba(${world.color === "#e34c26" ? "227,76,38" : world.color === "#264de4" ? "38,77,228" : world.color === "#f7df1e" ? "247,223,30" : world.color === "#8892be" ? "136,146,190" : "7,105,173"},0.2)`,
+                    : `${world.color}33`,
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "center",
@@ -246,7 +277,7 @@ function WorldLevels({ world, progress, onSelectLevel, onBack }) {
               </div>
 
               <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                <span className="xp-badge">+{level.xp} XP</span>
+                <span className="xp-badge">+{level.xp} {course ? "pts" : "XP"}</span>
                 {!isLocked && !isCompleted && (
                   <span style={{ color: world.color, fontSize: "20px" }}>→</span>
                 )}
